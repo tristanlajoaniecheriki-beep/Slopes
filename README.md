@@ -1,2 +1,0 @@
-# Slopes
-Accéléromètre 
