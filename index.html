@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10141d">
+<title>Trace — Ski GPS</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0f17;--panel:#151c29;--muted:#91a0b7;--line:#283347;--accent:#8be0ff;--green:#a6f0c6}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1d3550 0%,var(--bg) 58%);color:#f5f8ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 18px env(safe-area-inset-bottom)}
+main{max-width:520px;margin:0 auto;padding:24px 0 34px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
+.brand{font-size:13px;letter-spacing:.22em;font-weight:800;color:var(--accent)}
+.pill{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:7px 10px;border-radius:20px}
+h1{font-size:27px;margin:0 0 5px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 22px}
+.hero{background:linear-gradient(145deg,#1b2b40,#131b29 70%);border:1px solid #34445c;border-radius:26px;padding:24px 20px;text-align:center;box-shadow:0 18px 45px #0005}
+.eyebrow{font-size:12px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+.speed{font-size:clamp(76px,22vw,112px);font-weight:750;line-height:1.04;letter-spacing:-.07em;margin:12px 0 0;font-variant-numeric:tabular-nums}
+.unit{font-size:18px;color:var(--accent);font-weight:650;margin-top:3px}
+.status{margin:17px auto 0;display:inline-flex;gap:8px;align-items:center;color:var(--muted);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:#68768c}
+.dot.live{background:#5de0a0;box-shadow:0 0 12px #5de0a0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:11px;margin:14px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.stat .label{font-size:12px;color:var(--muted);margin-bottom:9px}
+.stat .value{font-size:25px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .unit2{font-size:12px;color:var(--muted);font-weight:500}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:17px}
+button{border:0;border-radius:15px;padding:16px 12px;font-size:15px;font-weight:700;cursor:pointer}
+#start{background:var(--accent);color:#07121a}
+#stop{background:#273449;color:#f5f8ff}
+#reset{grid-column:1/-1;background:transparent;color:var(--muted);border:1px solid var(--line);padding:13px}
+button:disabled{opacity:.42;cursor:not-allowed}
+.note{font-size:12px;line-height:1.5;color:var(--muted);margin:18px 4px 0}
+.gpsbox{margin-top:15px;background:#111925;border:1px solid var(--line);border-radius:15px;padding:13px 15px;color:var(--muted);font-size:12px;line-height:1.5}
+.gpsbox strong{color:#eaf3ff}
+@media(min-width:420px){.grid{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">TRACE / SKI</div><div class="pill">GPS · IPHONE</div></header>
+<h1>Ta descente, en direct.</h1>
+<p class="sub">Mesure ta vitesse grâce au GPS de ton iPhone.</p>
+<section class="hero">
+  <div class="eyebrow">Vitesse actuelle</div>
+  <div class="speed" id="speed">0</div>
+  <div class="unit">km/h</div>
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Prêt à démarrer</span></div>
+</section>
+<section class="grid">
+  <div class="stat"><div class="label">Vitesse max.</div><div class="value"><span id="max">0</span> <span class="unit2">km/h</span></div></div>
+  <div class="stat"><div class="label">Vitesse moyenne</div><div class="value"><span id="avg">0</span> <span class="unit2">km/h</span></div></div>
+  <div class="stat"><div class="label">Distance</div><div class="value"><span id="distance">0.00</span> <span class="unit2">km</span></div></div>
+  <div class="stat"><div class="label">Durée</div><div class="value" id="duration">00:00</div></div>
+  <div class="stat"><div class="label">Précision GPS</div><div class="value"><span id="accuracy">—</span> <span class="unit2">m</span></div></div>
+  <div class="stat"><div class="label">Points GPS</div><div class="value" id="points">0</div></div>
+</section>
+<div class="controls">
+  <button id="start">Démarrer</button>
+  <button id="stop" disabled>Terminer</button>
+  <button id="reset">Réinitialiser</button>
+</div>
+<div class="gpsbox" id="gpsbox"><strong>Avant de commencer :</strong> autorise l’accès à ta position lorsque Safari le demande. Le GPS peut être moins précis en montagne ou entre les arbres.</div>
+<p class="note">Garde ton iPhone bien sécurisé dans une poche fermée et ne consulte pas l’écran pendant la descente. Les mesures GPS sont des estimations et peuvent présenter des écarts.</p>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ let watchId=null, active=false, startedAt=0, elapsedBefore=0, timer=null;
+ let last=null, distanceM=0, maxKmh=0, speedSum=0, speedCount=0, points=0, lastDisplay=0, acceptedSpeed=null, candidateCount=0;
+ const fmtTime = s => {s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+ const elapsed = () => elapsedBefore + (active ? (Date.now()-startedAt)/1000 : 0);
+ function render(){
+   $('duration').textContent=fmtTime(elapsed());
+   $('max').textContent=maxKmh.toFixed(1);
+   $('avg').textContent=speedCount?(speedSum/speedCount).toFixed(1):'0';
+   $('distance').textContent=(distanceM/1000).toFixed(2);
+   $('points').textContent=points;
+ }
+ function setStatus(s,live=false){$('status').textContent=s;$('dot').classList.toggle('live',live)}
+ function haversine(a,b){
+   const R=6371000,rad=x=>x*Math.PI/180;
+   const dLat=rad(b.latitude-a.latitude),dLon=rad(b.longitude-a.longitude);
+   const x=Math.sin(dLat/2)**2+Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(dLon/2)**2;
+   return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+ }
+ function onPosition(pos){
+   const c=pos.coords, now=pos.timestamp||Date.now();
+   const accuracy=Number(c.accuracy)||9999;
+   $('accuracy').textContent=Math.round(accuracy);
+   points++;
+   if(accuracy>25){
+     $('gpsbox').innerHTML='<strong>Signal GPS faible.</strong> Précision : '+Math.round(accuracy)+' m. Attends un meilleur signal, si possible à ciel ouvert.';
+     render(); return;
+   }
+   let measured=null, deltaDistance=0, dt=0;
+   if(last){
+     dt=(now-last.time)/1000;
+     if(dt>0.5 && dt<8){
+       deltaDistance=haversine(last.coords,c);
+       const derived=deltaDistance/dt*3.6;
+       if(deltaDistance<Math.max(35,dt*35)){
+         distanceM+=deltaDistance;
+         if(Number.isFinite(c.speed) && c.speed>=0){
+           const gpsSpeed=c.speed*3.6;
+           if(gpsSpeed<=160 && (deltaDistance<5 ? gpsSpeed<9 : Math.abs(gpsSpeed-derived)<35)) measured=gpsSpeed;
+         }
+         if(measured===null && deltaDistance>=3 && derived<=120) measured=derived;
+       }
+     }
+   }
+   last={coords:c,time:now};
+   if(measured!==null){
+     if(acceptedSpeed!==null && dt>0 && Math.abs(measured-acceptedSpeed)>Math.max(28,dt*32)){
+       candidateCount=0;
+       $('gpsbox').innerHTML='<strong>Mesure écartée.</strong> Le GPS a détecté un saut de vitesse incohérent.';
+       render(); return;
+     }
+     if(candidateCount===0){
+       candidateCount=1; acceptedSpeed=measured;
+     } else {
+       candidateCount=Math.min(candidateCount+1,3);
+       acceptedSpeed=acceptedSpeed*0.55+measured*0.45;
+       const shown=acceptedSpeed<3?0:acceptedSpeed;
+       $('speed').textContent=shown.toFixed(1);
+       if(shown>maxKmh) maxKmh=shown;
+       speedSum+=shown; speedCount++;
+     }
+   } else if(last && deltaDistance<3 && accuracy<=20){
+     candidateCount=0; acceptedSpeed=0;
+     $('speed').textContent='0.0'; speedSum+=0; speedCount++;
+   }
+   $('gpsbox').innerHTML='<strong>GPS actif.</strong> Précision : environ '+Math.round(accuracy)+' m. Les mesures douteuses sont ignorées.';
+   render();
+ }
+ function onError(err){
+   const msg=err.code===1?'Accès à la position refusé. Autorise la localisation dans les réglages de Safari.':err.code===2?'Position GPS indisponible. Réessaie dans un endroit dégagé.':'Délai GPS dépassé. Attends quelques instants.';
+   $('gpsbox').textContent=msg; setStatus('GPS indisponible');
+   stop(false);
+ }
+ function start(){
+   if(!('geolocation' in navigator)){ $('gpsbox').textContent='La géolocalisation n’est pas prise en charge par ce navigateur.';return; }
+   if(!window.isSecureContext){$('gpsbox').textContent='Pour utiliser le GPS, ouvre cette application depuis une adresse HTTPS (pas simplement un fichier local).';return;}
+   if(active)return;
+   active=true;startedAt=Date.now();last=null;
+   $('start').disabled=true;$('stop').disabled=false;
+   setStatus('Recherche du signal GPS…',true);
+   timer=setInterval(render,500);
+   watchId=navigator.geolocation.watchPosition(onPosition,onError,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ }
+ function stop(update=true){
+   if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+   if(active){elapsedBefore+= (Date.now()-startedAt)/1000;active=false;}
+   clearInterval(timer);timer=null;
+   $('start').disabled=false;$('stop').disabled=true;
+   if(update)setStatus('Descente terminée');
+   render();
+ }
+ function reset(){
+   stop(false);elapsedBefore=0;distanceM=0;maxKmh=0;speedSum=0;speedCount=0;points=0;last=null;acceptedSpeed=null;candidateCount=0;
+   $('speed').textContent='0';$('accuracy').textContent='—';setStatus('Prêt à démarrer');
+   $('gpsbox').innerHTML='<strong>Avant de commencer :</strong> autorise l’accès à ta position lorsque Safari le demande. Le GPS peut être moins précis en montagne ou entre les arbres.';
+   render();
+ }
+ $('start').addEventListener('click',start);
+ $('stop').addEventListener('click',()=>stop(true));
+ $('reset').addEventListener('click',reset);
+ render();
+})();
+</script>
+</body>
+</html>
